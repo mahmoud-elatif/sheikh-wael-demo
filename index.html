@@ -354,7 +354,10 @@ footer.site a:hover{color:var(--amber-soft)}
   .chat{
     inset:auto auto 24px 24px;width:392px;height:min(660px,calc(100vh - 48px));
     border-radius:20px;overflow:hidden;border:1px solid rgba(23,17,13,.14);
+    /* على الشاشات الكبيرة النافذة أقصر من الشاشة، فبنخفيها لتحت أكتر عشان مايبانش طرفها */
+    transform:translateY(calc(100% + 40px));
   }
+  .chat.open{transform:translateY(0)}
 }
 .chat-head{
   background:var(--ink);color:#f7ecdc;padding:12px 14px;display:flex;align-items:center;gap:11px;
