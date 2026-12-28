@@ -33,15 +33,20 @@ function isAdmin(req){
 }
 
 /* أول تشغيل: لو فيه ADMIN_PIN في الإعدادات بنستخدمه، وإلا المحل بيختار PIN من اللوحة */
-let pinHash = null;
-async function loadPin(){
+let pinHash = null;   // كاش بس — الحقيقة في الداتابيز
+async function currentPinHash(){
   try{
-    pinHash = await DB.getSetting('admin_pin_hash');
-    if (!pinHash && ENV_PIN){
-      pinHash = hashPin(ENV_PIN);
-      await DB.setSetting('admin_pin_hash', pinHash);
-    }
-  }catch(e){ pinHash = null; }
+    const v = await DB.getSetting('admin_pin_hash');
+    pinHash = v || null;
+    return pinHash;
+  }catch(e){ return pinHash; }
+}
+async function loadPin(){
+  const v = await currentPinHash();
+  if (!v && ENV_PIN){
+    pinHash = hashPin(ENV_PIN);
+    try{ await DB.setSetting('admin_pin_hash', pinHash); }catch(e){}
+  }
 }
 
 /* حد بسيط لمحاولات الدخول */
@@ -100,11 +105,12 @@ app.get('/api/order-status', wrap(async (req, res) => {
 
 /* ---------- لوحة الطلبات ---------- */
 app.get('/api/admin/state', wrap(async (req, res) => {
-  res.json({ ok: true, needs_setup: !pinHash, authed: isAdmin(req) });
+  const h = await currentPinHash();
+  res.json({ ok: true, needs_setup: !h, authed: isAdmin(req) });
 }));
 
 app.post('/api/admin/setup', wrap(async (req, res) => {
-  if (pinHash) return res.status(400).json({ ok: false, error: 'already_set' });
+  if (await currentPinHash()) return res.status(400).json({ ok: false, error: 'already_set' });
   const pin = dig(req.body && req.body.pin);
   if (pin.length < 4 || pin.length > 10) return res.status(400).json({ ok: false, error: 'pin_length' });
   pinHash = hashPin(pin);
@@ -116,9 +122,10 @@ app.post('/api/admin/setup', wrap(async (req, res) => {
 app.post('/api/admin/login', wrap(async (req, res) => {
   const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'x';
   if (tooMany(ip)) return res.status(429).json({ ok: false, error: 'too_many' });
-  if (!pinHash) return res.status(409).json({ ok: false, error: 'needs_setup' });
+  const cur = await currentPinHash();
+  if (!cur) return res.status(409).json({ ok: false, error: 'needs_setup' });
   const pin = dig(req.body && req.body.pin);
-  if (!pin || hashPin(pin) !== pinHash) return res.status(401).json({ ok: false, error: 'bad_pin' });
+  if (!pin || hashPin(pin) !== cur) return res.status(401).json({ ok: false, error: 'bad_pin' });
   res.setHeader('Set-Cookie', 'sw_admin=' + cookieVal() + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
   res.json({ ok: true });
 }));
