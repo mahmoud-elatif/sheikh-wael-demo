@@ -1350,7 +1350,7 @@ function orderMessage(order, num){
 function finishOrder(){
   const sub = cartSub();
   const order = {
-    num: String(Math.floor(1000 + Math.random() * 9000)),
+    num: 'SW-' + Math.floor(1000 + Math.random() * 9000),
     at: new Date().toISOString(),
     name: orderInfo.name,
     phone: orderInfo.phone,
@@ -1370,7 +1370,7 @@ function finishOrder(){
     `<div class="ln" style="border-top:1px dashed #ddd;padding-top:6px"><span><b>الإجمالي (قبل التوصيل)</b></span><em>${sub} جنيه</em></div>`;
 
   botSay(
-    'تم تسجيل أوردرك ✓<br><b>رقم الطلب: #' + order.num + '</b>' +
+    'تم تسجيل أوردرك ✓<br><b>رقم الطلب: ' + order.num + '</b>' +
     '<br>الاسم: ' + esc(order.name) +
     '<br>الموبايل: ' + esc(order.phone) +
     '<br>العنوان: ' + esc(order.addr) +
@@ -1545,7 +1545,7 @@ function statusLookup(raw){
   }
   const isPhone = digits.length >= 10;
   const all = loadOrders();
-  const hits = all.filter(o => isPhone ? String(o.phone) === digits : String(o.num) === digits);
+  const hits = all.filter(o => isPhone ? String(o.phone) === digits : (String(o.num) === digits || String(o.num).replace(/\D/g, '') === digits));
   if (!hits.length){
     step = 'stlookup';
     botSay('مفيش أوردر مسجل بالرقم ده على الجهاز ده — اكتب رقم الطلب اللي ظهرلك بعد الأوردر، أو الموبايل اللي طلبت بيه.', ['إلغاء']);
@@ -1554,7 +1554,7 @@ function statusLookup(raw){
   const o = hits[hits.length - 1];
   const stKey = statusOf(o);
   const st = STATUS_LABEL[stKey];
-  let html = '<b>أوردر #' + esc(String(o.num)) + '</b><br>الحالة: <b style="color:' + st.c + '">' + esc(st.t) + '</b>';
+  let html = '<b>أوردر ' + esc(String(o.num)) + '</b><br>الحالة: <b style="color:' + st.c + '">' + esc(st.t) + '</b>';
   html += '<br>عدد الأصناف: ' + o.items.reduce((s, i) => s + i.qty, 0);
   if (o.total) html += '<br>الإجمالي: <b>' + o.total + ' جنيه</b>';
   html += '<br><span style="font-size:12px;color:#6b584a">الحالة بتتقدّم لوحدها: قيد التحضير ← قيد التجهيز ← تم الانتهاء.</span>';
