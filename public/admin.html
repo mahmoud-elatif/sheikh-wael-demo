@@ -100,7 +100,7 @@ async function api(url, opts){
 }
 
 function showApp(){
-  $('login').hidden = true; $('app').hidden = false;
+  show('app');
   load();
   if (!timer) timer = setInterval(load, 6000);
 }
@@ -198,12 +198,20 @@ $('out').addEventListener('click', async () => {
 });
 
 function showSetup(){
-  $('app').hidden = true; $('login').hidden = true; $('setup').hidden = false;
+  show('setup');
   if (timer) clearInterval(timer), timer = null;
   setTimeout(() => $('pin1').focus(), 200);
 }
+function show(id){
+  ['app','login','setup'].forEach(x => {
+    const e = $(x); if (!e) return;
+    const on = (x === id);
+    e.hidden = !on;
+    e.classList.toggle('hidden', !on);
+  });
+}
 function showLogin(){
-  $('app').hidden = true; $('setup').hidden = true; $('login').hidden = false;
+  show('login');
   if (timer) clearInterval(timer), timer = null;
   setTimeout(() => $('pin').focus(), 200);
 }
