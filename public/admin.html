@@ -66,6 +66,15 @@
   <div class="err" id="err"></div>
 </div>
 
+<div class="login hidden" id="setup">
+  <h1>ظبط لوحة الطلبات</h1>
+  <p>أول مرة — اختار رقم PIN للمحل (٤ لـ ١٠ أرقام). هيتطلب منك بعد كده كل مرة تفتح اللوحة.</p>
+  <input id="pin1" type="password" inputmode="numeric" placeholder="PIN جديد">
+  <input id="pin2" type="password" inputmode="numeric" placeholder="تأكيد الـ PIN" style="margin-top:8px">
+  <button id="setpin" type="button">حفظ وفتح اللوحة</button>
+  <div class="err" id="err2"></div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 let timer = null, lastCount = -1;
@@ -90,10 +99,6 @@ async function api(url, opts){
   return r.json();
 }
 
-function showLogin(){
-  $('app').hidden = true; $('login').hidden = false;
-  if (timer) clearInterval(timer), timer = null;
-}
 function showApp(){
   $('login').hidden = true; $('app').hidden = false;
   load();
@@ -167,20 +172,49 @@ $('go').addEventListener('click', async () => {
   const pin = $('pin').value.trim();
   if (!pin){ $('err').textContent = 'اكتب الـ PIN'; return; }
   const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
-  if (r.ok){ $('pin').value = ''; showApp(); }
-  else if (r.status === 500){ $('err').textContent = 'PIN المحل مش متظبط على السيرفر'; }
-  else { $('err').textContent = 'PIN غلط'; }
+  if (r.ok){ $('pin').value = ''; showApp(); return; }
+  const d = await r.json().catch(() => ({}));
+  if (d.error === 'needs_setup'){ showSetup(); return; }
+  if (d.error === 'too_many'){ $('err').textContent = 'محاولات كتير — استنى ٥ دقايق'; return; }
+  $('err').textContent = 'PIN غلط';
 });
 $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+
+$('setpin').addEventListener('click', async () => {
+  $('err2').textContent = '';
+  const a = $('pin1').value.trim(), b = $('pin2').value.trim();
+  if (a.length < 4 || a.length > 10){ $('err2').textContent = 'الـ PIN من ٤ لـ ١٠ أرقام'; return; }
+  if (a !== b){ $('err2').textContent = 'الرقمين مش زي بعض'; return; }
+  const r = await fetch('/api/admin/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: a }) });
+  if (r.ok){ $('pin1').value = ''; $('pin2').value = ''; showApp(); return; }
+  const d = await r.json().catch(() => ({}));
+  $('err2').textContent = d.error === 'already_set' ? 'الـ PIN متظبط قبل كده — سجّل دخول' : 'مش عارف أحفظ الـ PIN';
+});
+$('pin2').addEventListener('keydown', e => { if (e.key === 'Enter') $('setpin').click(); });
+
 $('out').addEventListener('click', async () => {
   await fetch('/api/admin/logout', { method: 'POST' });
   showLogin();
 });
 
+function showSetup(){
+  $('app').hidden = true; $('login').hidden = true; $('setup').hidden = false;
+  if (timer) clearInterval(timer), timer = null;
+  setTimeout(() => $('pin1').focus(), 200);
+}
+function showLogin(){
+  $('app').hidden = true; $('setup').hidden = true; $('login').hidden = false;
+  if (timer) clearInterval(timer), timer = null;
+  setTimeout(() => $('pin').focus(), 200);
+}
+
 (async () => {
   try{
-    const r = await fetch('/api/admin/orders');
-    if (r.ok) showApp(); else showLogin();
+    const r = await fetch('/api/admin/state');
+    const d = await r.json();
+    if (d.needs_setup) showSetup();
+    else if (d.authed) showApp();
+    else showLogin();
   }catch(e){ showLogin(); }
 })();
 </script>
