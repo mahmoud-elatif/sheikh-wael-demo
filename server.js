@@ -14,23 +14,44 @@ app.use(express.json({ limit: '2mb' }));
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const dig = v => String(v || '').replace(/[^\d]/g, '');
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(24).toString('hex');
-const ADMIN_PIN = process.env.ADMIN_PIN || '';
+const ENV_PIN = String(process.env.ADMIN_PIN || '').trim();
 
-function sign(v){
-  return crypto.createHmac('sha256', SECRET).update(String(v)).digest('hex');
+function hashPin(pin){
+  return crypto.createHash('sha256').update('sw-admin|' + SECRET + '|' + String(pin)).digest('hex');
 }
-function tokenFor(pin){
-  return sign('admin|' + pin);
+function cookieVal(){
+  return crypto.createHmac('sha256', SECRET).update('admin-ok').digest('hex');
 }
 function readCookie(req, name){
   const raw = req.headers.cookie || '';
-  const hit = raw.split(';').map(s => s.trim()).find(s => s.startsWith(name + '='));
+  const hit = raw.split(';').map(x => x.trim()).find(x => x.startsWith(name + '='));
   return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
 }
 function isAdmin(req){
-  if (!ADMIN_PIN) return false;
   const t = readCookie(req, 'sw_admin');
-  return t && t === tokenFor(ADMIN_PIN);
+  return !!t && t === cookieVal();
+}
+
+/* أول تشغيل: لو فيه ADMIN_PIN في الإعدادات بنستخدمه، وإلا المحل بيختار PIN من اللوحة */
+let pinHash = null;
+async function loadPin(){
+  try{
+    pinHash = await DB.getSetting('admin_pin_hash');
+    if (!pinHash && ENV_PIN){
+      pinHash = hashPin(ENV_PIN);
+      await DB.setSetting('admin_pin_hash', pinHash);
+    }
+  }catch(e){ pinHash = null; }
+}
+
+/* حد بسيط لمحاولات الدخول */
+const TRIES = new Map();
+function tooMany(ip){
+  const now = Date.now();
+  const b = TRIES.get(ip) || { n: 0, t: now };
+  if (now - b.t > 300000) { b.n = 0; b.t = now; }
+  b.n++; TRIES.set(ip, b);
+  return b.n > 12;
 }
 
 /* ---------- حالات الأوردر ---------- */
@@ -78,11 +99,27 @@ app.get('/api/order-status', wrap(async (req, res) => {
 }));
 
 /* ---------- لوحة الطلبات ---------- */
-app.post('/api/admin/login', wrap(async (req, res) => {
+app.get('/api/admin/state', wrap(async (req, res) => {
+  res.json({ ok: true, needs_setup: !pinHash, authed: isAdmin(req) });
+}));
+
+app.post('/api/admin/setup', wrap(async (req, res) => {
+  if (pinHash) return res.status(400).json({ ok: false, error: 'already_set' });
   const pin = dig(req.body && req.body.pin);
-  if (!ADMIN_PIN) return res.status(500).json({ ok: false, error: 'no_pin_set' });
-  if (pin !== ADMIN_PIN) return res.status(401).json({ ok: false, error: 'bad_pin' });
-  res.setHeader('Set-Cookie', 'sw_admin=' + tokenFor(ADMIN_PIN) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+  if (pin.length < 4 || pin.length > 10) return res.status(400).json({ ok: false, error: 'pin_length' });
+  pinHash = hashPin(pin);
+  await DB.setSetting('admin_pin_hash', pinHash);
+  res.setHeader('Set-Cookie', 'sw_admin=' + cookieVal() + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/login', wrap(async (req, res) => {
+  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'x';
+  if (tooMany(ip)) return res.status(429).json({ ok: false, error: 'too_many' });
+  if (!pinHash) return res.status(409).json({ ok: false, error: 'needs_setup' });
+  const pin = dig(req.body && req.body.pin);
+  if (!pin || hashPin(pin) !== pinHash) return res.status(401).json({ ok: false, error: 'bad_pin' });
+  res.setHeader('Set-Cookie', 'sw_admin=' + cookieVal() + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
   res.json({ ok: true });
 }));
 
@@ -143,6 +180,7 @@ app.use((err, req, res, next) => {
 async function boot(){
   try{
     await DB.ensureSchema();
+    await loadPin();
     console.log('schema ready');
   }catch(e){
     console.error('schema error', e.message);

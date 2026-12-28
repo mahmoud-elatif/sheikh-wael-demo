@@ -29,8 +29,26 @@ async function ensureSchema(){
       updated_at  timestamptz NOT NULL DEFAULT now()
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key   text PRIMARY KEY,
+      value text NOT NULL
+    )
+  `);
   await pool.query(`CREATE INDEX IF NOT EXISTS orders_phone_idx ON orders (phone)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS orders_at_idx ON orders (at DESC)`);
+}
+
+async function getSetting(key){
+  const r = await pool.query(`SELECT value FROM settings WHERE key = $1`, [key]);
+  return r.rows[0] ? r.rows[0].value : null;
+}
+async function setSetting(key, value){
+  await pool.query(
+    `INSERT INTO settings (key, value) VALUES ($1,$2)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [key, value]
+  );
 }
 
 async function addOrder(o){
@@ -74,4 +92,4 @@ async function counts(){
   return out;
 }
 
-module.exports = { pool, STATUS, ensureSchema, addOrder, findByNumOrPhone, listOrders, setStatus, deleteOrder, counts };
+module.exports = { pool, STATUS, ensureSchema, getSetting, setSetting, addOrder, findByNumOrPhone, listOrders, setStatus, deleteOrder, counts };
