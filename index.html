@@ -405,6 +405,24 @@ footer.site a:hover{color:var(--amber-soft)}
 }
 .chat-form button:disabled{opacity:.5}
 
+/* ============ ١١.٥) شريط الأوامر + السلة العائمة ============ */
+.toolbar{display:flex;gap:6px;padding:8px 12px;overflow-x:auto;background:#fff;border-top:1px solid rgba(23,17,13,.08);flex:0 0 auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.toolbar::-webkit-scrollbar{display:none}
+.toolbar button{flex:0 0 auto;font:inherit;font-size:12px;font-weight:800;padding:8px 12px;border-radius:999px;background:#f7f2e8;border:1px solid rgba(23,17,13,.16);color:#3a2b21;white-space:nowrap}
+.toolbar button:active{background:rgba(178,53,42,.12)}
+.toolbar button b.tb-cnt{background:var(--brick);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;min-width:18px;display:inline-block;margin-inline-start:5px;line-height:17px;text-align:center}
+.toolbar button b.tb-cnt:empty{display:none}
+.msg .qbtn{font:inherit;font-size:13px;font-weight:800;line-height:1;padding:3px 8px;margin-inline-start:6px;border-radius:8px;background:#fff;border:1.5px solid rgba(178,53,42,.45);color:#3a2b21;vertical-align:middle}
+.msg .qbtn:active{background:#f3e3d6}
+.menu-grid .item{cursor:pointer}
+.menu-grid .item:active{background:rgba(178,53,42,.06)}
+.cart-fab{position:fixed;inset-inline-end:14px;bottom:18px;z-index:65;display:inline-flex;align-items:center;gap:7px;padding:11px 16px;border-radius:999px;border:1.5px solid rgba(178,53,42,.5);background:#fff;color:#3a2b21;font:inherit;font-size:13.5px;font-weight:800;box-shadow:0 8px 22px rgba(23,17,13,.20);cursor:pointer}
+.cart-fab b{background:var(--brick);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;min-width:20px;text-align:center}
+@media (max-width:880px){.cart-fab{bottom:calc(78px + env(safe-area-inset-bottom,0px))}}
+body.chat-open .cart-fab{display:none}
+.toast{position:fixed;inset-inline:0;bottom:150px;margin:auto;width:max-content;max-width:88%;background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;font-weight:700;opacity:0;transform:translateY(8px);transition:.25s;pointer-events:none;z-index:120}
+.toast.on{opacity:1;transform:none}
+
 /* ============ ١٢) حركات خفيفة ============ */
 .reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
 .reveal.in{opacity:1;transform:none}
@@ -815,6 +833,13 @@ footer.site a:hover{color:var(--amber-soft)}
   </div>
   <div class="chat-body" id="chatBody"></div>
   <div class="chips" id="chatChips"></div>
+  <div class="toolbar" id="chatToolbar" aria-label="أوامر سريعة">
+    <button type="button" data-cmd="اكمل الطلب">اكمل الطلب</button>
+    <button type="button" data-cmd="السلة">السلة<b class="tb-cnt" id="tbCartCount"></b></button>
+    <button type="button" data-cmd="امسح من الأوردر">امسح من الأوردر</button>
+    <button type="button" data-cmd="المنيو">المنيو</button>
+  </div>
+
   <form class="chat-form" id="chatForm" autocomplete="off">
     <input id="chatInput" type="text" placeholder="اكتب سؤالك… مثلًا: كام بيتزا الميكس؟" aria-label="اكتب رسالتك">
     <button type="submit" aria-label="ابعت">
@@ -822,6 +847,11 @@ footer.site a:hover{color:var(--amber-soft)}
     </button>
   </form>
 </section>
+
+<button class="cart-fab" id="cartFab" type="button" onclick="openCart()" aria-label="افتح السلة">
+  <span aria-hidden="true">🛒</span> السلة <b id="cartFabCount">0</b>
+</button>
+
 
 <script>
 /* =====================================================================
@@ -854,37 +884,57 @@ if ('IntersectionObserver' in window) {
 }
 
 /* =====================================================================
-   ٣.٣ عقل البوت
-   المنيو بيتقرأ من الصفحة نفسها (مش مكتوب مرتين)، فأي تعديل في الأسعار
-   فوق بيتحدّث في البوت أوتوماتيك.
+   ٣.٣ عقل البوت — نسخة طربوشة الكاملة
+   المنيو بيتقرأ من الصفحة نفسها، والسلة والأوردر شغالين في المتصفح.
    ===================================================================== */
 
-// (أ) نقرأ المنيو من HTML ونحوّله لقايمة يفهمها البوت
-const MENU = [];
-document.querySelectorAll('.mcard').forEach(card => {
-  const sec = card.dataset.sec || '';
-  card.querySelectorAll('.item').forEach(row => {
-    const nm = row.querySelector('.nm')?.textContent.trim() || '';
-    const ds = row.querySelector('.ds')?.textContent.trim() || '';
-    const prEl = row.querySelector('.pr');
-    const prices = {};
-    if (prEl.classList.contains('sizes')) {
-      prEl.querySelectorAll('span').forEach(sp => {
-        const size = sp.querySelector('em')?.textContent.trim() || '';
-        const val = parseInt(sp.textContent.replace(/[^\d]/g, ''), 10);
-        if (size && val) prices[size] = val;
-      });
-    } else {
-      const val = parseInt(prEl.textContent.replace(/[^\d]/g, ''), 10);
-      if (val) prices[''] = val;
-    }
-    MENU.push({ name: nm, desc: ds, sec, prices });
-  });
-});
+/* ---------- (أ) بيانات المحل ---------- */
+const SHOP = {
+  name: 'الشيخ وائل',
+  phones: ['01222274708', '0227084171', '01010032012', '01124510400'],
+  wa: '201222274708',
+  address: 'شارع محمد سيد أحمد، تقاطع شارع رياض — حلوان',
+  hours: 'من ٨ الصبح لـ ٥ الصبح، ٧ أيام في الأسبوع'
+};
 
-// (ب) تنضيف النص العربي: نشيل التشكيل، نوحّد الألف والياء والتاء، ونحوّل الأرقام
+/* ---------- (ب) بناء المنيو من الصفحة ---------- */
+const MENU = [];        // [{name, desc, cat, sec, prices:{label:price}}]
+const state = { menu: [], cart: [], byKey: {} };
+
+function buildMenu(){
+  MENU.length = 0; state.menu.length = 0; state.byKey = {};
+  document.querySelectorAll('.mcard').forEach((card, ci) => {
+    const sec = (card.dataset.sec || '').trim();
+    const items = [];
+    card.querySelectorAll('.item').forEach(row => {
+      const nm = (row.querySelector('.nm') || {}).textContent || '';
+      const ds = (row.querySelector('.ds') || {}).textContent || '';
+      const prEl = row.querySelector('.pr');
+      const prices = {};
+      if (prEl && prEl.classList.contains('sizes')){
+        prEl.querySelectorAll('span').forEach(sp => {
+          const size = (sp.querySelector('em') || {}).textContent || '';
+          const val = parseInt(sp.textContent.replace(/[^\d]/g, ''), 10);
+          if (size && val) prices[size.trim()] = val;
+        });
+      } else if (prEl){
+        const val = parseInt(prEl.textContent.replace(/[^\d]/g, ''), 10);
+        if (val) prices[''] = val;
+      }
+      const key = ci + '_' + items.length;
+      const it = { key, name: nm.trim(), desc: ds.trim(), cat: sec, sec, prices };
+      row.dataset.botKey = key;
+      state.byKey[key] = it;
+      items.push(it);
+      MENU.push(it);
+    });
+    state.menu.push({ id: sec, name: sec, items });
+  });
+}
+
+/* ---------- (ج) تنضيف النص العربي ---------- */
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-function norm(s) {
+function norm(s){
   return (s || '').toLowerCase()
     .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
@@ -897,77 +947,185 @@ function norm(s) {
     .replace(/\s+/g, ' ').trim();
 }
 
-// (ج) كلمات مساعدة: مرادفات الأقسام + كلمات الأسئلة
+/* كلمات كل قسم — مربوطة باسم القسم زي ما هو في الصفحة */
 const SECTION_WORDS = {
   'بيتزا': ['بيتزا', 'بيتزه', 'بيزا', 'pizza'],
   'كريب': ['كريب', 'كريبات', 'crepe'],
-  'شاورما وحواوشي': ['شاورما', 'حواوشي', 'حواوش', 'فاهيتا', 'shawarma'],
-  'فرايد تشيكن ووجبات': ['فراخ', 'فرخه', 'دجاج', 'تشيكن', 'بروستد', 'استربس', 'زنجر', 'وجبه', 'وجبات', 'مكرونه'],
-  'ساندوتشات': ['ساندوتش', 'سندوتش', 'برجر', 'برغر', 'كبده', 'سجق', 'كفته'],
+  'شاورما وحواوشي': ['شاورما', 'شورما', 'حواوشي', 'حواوش', 'فاهيتا', 'shawarma'],
+  'فرايد تشيكن ووجبات': ['فرايد', 'تشيكن', 'تشكن', 'فراخ', 'فرخه', 'دجاج', 'بروستد', 'استربس', 'زنجر', 'وجبه', 'وجبات', 'ريزو'],
+  'ساندوتشات': ['ساندوتش', 'سندوتش', 'ساندوتشات', 'برجر', 'برغر', 'كبده', 'سجق', 'كفته'],
   'إفطار': ['فطار', 'افطار', 'بيض', 'جبنه', 'سكلانس', 'قشطه', 'عسل'],
-  'مشروبات': ['مشروب', 'مشروبات', 'عصير', 'بيبسي', 'كولا', 'سفن', 'ميرندا', 'مياه', 'مايه', 'ميه']
+  'مشروبات': ['مشروب', 'مشروبات', 'عصير', 'بيبسي', 'كولا', 'سفن', 'ميرندا', 'مياه', 'مايه', 'ميه', 'شاي', 'قهوه']
 };
-const Q_WORDS = ['كام', 'بكام', 'سعر', 'السعر', 'اسعار', 'بكام', 'تمن', 'الثمن', 'بكم'];
-const ORDER_WORDS = ['عايز', 'عاوز', 'هات', 'اطلب', 'اطلبلي', 'ضيف', 'اضف', 'نفسي', 'خد', 'محتاج', 'اطلب'];
+const Q_WORDS = ['كام', 'بكام', 'سعر', 'السعر', 'اسعار', 'تمن', 'الثمن', 'بكم'];
+const ORDER_WORDS = ['عايز', 'عاوز', 'هات', 'اطلب', 'اطلبلي', 'ضيف', 'اضف', 'نفسي', 'محتاج', 'خد'];
 const GREET = ['سلام', 'السلام', 'اهلا', 'هاي', 'هلا', 'ازيك', 'ازايك', 'صباح', 'مساء', 'مسا', 'مرحبا', 'hi', 'hello'];
 
-// (د) دالة بتلاقي أقرب صنف لسؤال العميل
-function findItems(q, limit = 3) {
-  const nq = norm(q);
-  const tokens = nq.split(' ').filter(t => t.length > 2);
-  if (!tokens.length) return [];
-  const scored = MENU.map(it => {
-    const hay = norm(it.name + ' ' + it.desc + ' ' + it.sec);
-    let score = 0;
-    tokens.forEach(t => {
-      if (norm(it.name).includes(t)) score += 3;
-      else if (hay.includes(t)) score += 1;
-    });
-    return { it, score };
-  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).filter((x, i, arr) => x.score >= (arr[0].score * 0.6) || i === 0).map(x => x.it);
-}
+/* مرادفات الكلمات الشائعة (المفاتيح بعد التنضيف) */
+const SYN = {
+  'بستا': 'باستا', 'باسته': 'باستا', 'مكرونه': 'باستا', 'معكرونه': 'باستا',
+  'تشيكن': 'تشكن', 'تشكين': 'تشكن', 'دجاج': 'تشكن', 'فراخ': 'تشكن', 'فرخه': 'تشكن', 'فرخ': 'تشكن',
+  'كريبات': 'كريب', 'كريبس': 'كريب',
+  'سندوتش': 'ساندوتش', 'ساندويتش': 'ساندوتش', 'سندويتش': 'ساندوتش', 'ساندوتشات': 'ساندوتش', 'سندوتشات': 'ساندوتش',
+  'حواوش': 'حواوشي', 'حواوشه': 'حواوشي',
+  'بيتزه': 'بيتزا', 'بيزا': 'بيتزا', 'بيتزات': 'بيتزا',
+  'سوسج': 'سوسيس', 'موزاريلا': 'موتزريلا', 'موزريلا': 'موتزريلا',
+  'نوتلا': 'نوتيلا', 'ميكس': 'مكس', 'بطاطا': 'بطاطس', 'بتاطس': 'بطاطس',
+  'شاورما': 'شورما', 'شورمه': 'شورما', 'جمبرى': 'جمبري', 'روبيان': 'جمبري',
+  'سلطات': 'سلطه', 'صالطه': 'سلطه', 'صوصات': 'صوص', 'اضافات': 'اضافه', 'زياده': 'اضافه'
+};
+const STOP = [
+  'عايز','عاوز','محتاج','نفسي','هات','هاتلي','اطلب','اطلبلي','اطلبه','اضيف','اضف','اضفه','ضيف','ضيفه','ضيفلي',
+  'خد','لي','معايا','مع','من','في','على','عن','كام','بكام','بكم','سعر','السعر','اسعار','تمن','الثمن',
+  'عندكم','عندكوا','عندك','فيه','هو','هي','ايه','بتاع','بتاعت','دلوقتي','لو','سمحت','من فضلك','ممكن',
+  'اريد','ابغى','اكله','حاجه','صنف','الطلب','اوردر','منيو','المنيو','سريع','بسرعه','بعد','كمان','تاني',
+  'مره','مرات','قطعه','حبه','شويه','وكمان','برضه','كده','يعني','اللي','حابب'
+];
+const SIZE_WORDS = ['صغير','صغيره','وسط','وسطه','كبير','كبيره','عائلي','xl','سمول','ميديم','لارج','1','2','١','٢'];
 
-// (هـ) تنسيق السعر للعرض
-function priceText(it) {
+function canonTok(t){
+  const s = String(t || '').replace(/^ال/, '');
+  return SYN[s] || s;
+}
+function loose(t){ return String(t || '').replace(/[يىو]/g, ''); }
+function lev(a, b){
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (!m || !n) return Math.max(m, n);
+  let prev = new Array(n + 1), cur = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++){
+    cur[0] = i;
+    for (let j = 1; j <= n; j++){
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    const tmp = prev; prev = cur; cur = tmp;
+  }
+  return prev[n];
+}
+function tokScore(a, b){
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const la = loose(a), lb = loose(b);
+  if (la === lb && Math.min(a.length, b.length) >= 3) return 0.97;
+  if (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a))) return 0.85;
+  if (Math.min(a.length, b.length) >= 4 && lev(a, b) <= 1) return 0.88;
+  if (Math.min(la.length, lb.length) >= 4 && lev(la, lb) <= 1) return 0.82;
+  return 0;
+}
+function tokensOf(s){
+  return norm(s).split(' ').map(canonTok).filter(t => t && STOP.indexOf(t) < 0 && !/^\d+$/.test(t));
+}
+function isSizeTok(t){ return SIZE_WORDS.indexOf(t) >= 0 || SIZE_WORDS.indexOf(canonTok(t)) >= 0; }
+
+function sizeFromQuery(raw, it){
+  const q = norm(raw);
+  const keys = Object.keys(it.prices).filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const k of keys){
+    const parts = norm(k).split(' ').filter(Boolean);
+    if (parts.length && parts.every(p => q.indexOf(p) >= 0)) return k;
+  }
+  return null;
+}
+function qtyFromQuery(raw){
+  const s = String(raw || '').replace(/[٠-٩]/g, d => AR_DIGITS.indexOf(d));
+  const m = s.match(/(?:×|x|\*)\s*(\d{1,2})|(\d{1,2})/i);
+  const n = m ? parseInt(m[1] || m[2], 10) : 0;
+  if (n >= 1) return Math.min(n, 30);
+  if (/مرتين|اتنين|٢|2 مرات/.test(s)) return 2;
+  if (/تلات|ثلاث/.test(s)) return 3;
+  return 1;
+}
+function matchMenu(raw){
+  const all = tokensOf(raw);
+  const plain = all.filter(t => !isSizeTok(t));
+  const out = { plain, scored: [], exact: null, best: null };
+  if (!plain.length) return out;
+  MENU.forEach(it => {
+    const nm = tokensOf(it.name);
+    if (!nm.length) return;
+    let cov = 0;
+    plain.forEach(t => {
+      let b = 0;
+      nm.forEach(u => { const s = tokScore(t, u); if (s > b) b = s; });
+      cov += b;
+    });
+    cov = cov / plain.length;
+    const extra = nm.filter(u => !plain.some(t => tokScore(t, u) >= 0.8)).length;
+    out.scored.push({ it, cov, extra, score: cov - 0.07 * extra, exact: cov >= 0.999 && extra === 0 });
+  });
+  out.scored = out.scored
+    .filter(x => x.cov >= 0.55)
+    .sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0) || b.score - a.score || b.cov - a.cov);
+  out.exact = out.scored.find(x => x.exact) || null;
+  out.best = out.scored[0] || null;
+  return out;
+}
+function sectionOf(cat){ return MENU.filter(it => it.cat === cat); }
+function sectionHit(raw){
+  const q = norm(raw);
+  const toks = tokensOf(raw);
+  for (const c of state.menu){
+    const words = (SECTION_WORDS[c.id] || []).map(w => norm(w)).concat([norm(c.name)]);
+    if (!words.some(w => w && q.indexOf(w) >= 0)) continue;
+    const leftovers = toks.filter(t => !words.some(w => w.split(' ').some(ww => tokScore(t, canonTok(ww)) >= 0.8)));
+    if (!leftovers.length) return c;
+  }
+  return null;
+}
+function specificHit(q){
+  const m = matchMenu(q);
+  return !!(m.exact || (m.best && m.best.cov >= 0.85));
+}
+function priceText(it){
   const keys = Object.keys(it.prices);
   if (!keys.length) return '';
-  if (keys.length === 1) return `${it.prices[keys[0]]} جنيه`;
-  return keys.map(k => `${k} ${it.prices[k]} جنيه`).join(' / ');
+  if (keys.length === 1) return it.prices[keys[0]] + ' جنيه';
+  return keys.map(k => (k ? k + ' ' : '') + it.prices[k] + ' جنيه').join(' / ');
 }
+function esc(s){
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function money(n){ return Number(n || 0).toLocaleString('en-US'); }
+function phones(){ return SHOP.phones.filter(Boolean); }
 
-// (و) حالة المحادثة: السلة + خطوات الأوردر
-const cart = [];
-let step = 'idle';        // idle | name | addr | phone
-const orderInfo = { name: '', addr: '', phone: '' };
+/* ---------- (د) حالة المحادثة ---------- */
+let step = 'idle';        // idle | name | phone | addr | confirm | stlookup
+let stepAsks = 0;
+const orderInfo = { name: '', phone: '', addr: '' };
 let greeted = false;
+let lastBot = '';
+let lastShownItem = '';
+let infoTimer = null;
+let pendingStep = null;
+let stepBack = null;
 
-// (ز) أدوات الرسم في الشات
-const body = document.getElementById('chatBody');
-const chipsBox = document.getElementById('chatChips');
-const form = document.getElementById('chatForm');
-const input = document.getElementById('chatInput');
-const chatEl = document.getElementById('chat');
+const chatBody = () => document.getElementById('chatBody');
+const chipsBox = () => document.getElementById('chatChips');
 
-function addMsg(text, who = 'bot') {
+function addMsg(html, who){
+  const body = chatBody();
   const d = document.createElement('div');
-  d.className = 'msg ' + who;
-  d.innerHTML = text;           // النص جاي من الكود نفسه، مش من العميل
+  d.className = 'msg ' + (who || 'bot');
+  d.innerHTML = html;
   body.appendChild(d);
   body.scrollTop = body.scrollHeight;
   return d;
 }
-function addChips(list) {
-  chipsBox.innerHTML = '';
+function addChips(list){
+  const box = chipsBox();
+  box.innerHTML = '';
   (list || []).forEach(label => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = label;
-    b.onclick = () => { handle(label); };
-    chipsBox.appendChild(b);
+    b.onclick = () => handle(label);
+    box.appendChild(b);
   });
 }
-function botSay(html, chips) {
+function botSay(html, chips){
+  lastBot = html;
+  const body = chatBody();
   const t = document.createElement('div');
   t.className = 'typing';
   t.innerHTML = '<i></i><i></i><i></i>';
@@ -977,234 +1135,698 @@ function botSay(html, chips) {
     t.remove();
     addMsg(html, 'bot');
     if (chips) addChips(chips);
-  }, 420 + Math.random() * 320);
+    if (pendingStep){ const fn = pendingStep; pendingStep = null; setTimeout(fn, 80); }
+  }, 420 + Math.random() * 300);
 }
 
-// (ح) نافذة الشات: فتح وقفل
-function openChat(prefill) {
+function openChat(prefill, noPush){
+  const chatEl = document.getElementById('chat');
   chatEl.classList.add('open');
   chatEl.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('chat-open');
   document.body.style.overflow = window.innerWidth < 880 ? 'hidden' : '';
-  if (!greeted) {
+  if (!noPush && !(history.state && history.state.scr === 'chat')) history.pushState({ scr: 'chat' }, '');
+  if (!greeted){
     greeted = true;
     setTimeout(() => {
+      const n = MENU.length, s = state.menu.length;
       botSay(
-        'أهلًا بيك في <b>الشيخ وائل</b><br>أنا المساعد الآلي بتاع المحل — أقدر أقولك الأسعار، المواعيد، التوصيل، وأستقبل أوردرك.<br>تحب تبدأ بإيه؟',
-        ['المنيو', 'المواعيد', 'التوصيل', 'عرض الشهر']
+        'أهلًا بيك في <b>الشيخ وائل</b><br>أنا مساعد المحل — بقولك أسعار أي حاجة في المنيو، بجاوب على التوصيل والأرقام، وباخد أوردرك وأديك رقم طلب.<br>تحب تبدأ بإيه؟',
+        ['المنيو', 'التوصيل', 'الأرقام', 'عايز أطلب']
       );
-      // رسالة تانية بعد الترحيب: أشهر الأصناف — بتوري إن البوت عارف المنيو فعلًا
-      setTimeout(() => {
-        botSay('أكتر حاجة بتتطلب عندنا:<br>• بيتزا ميكس لحوم — وسط 290 / كبير 360<br>• شاورما فراخ — 95 جنيه<br>• فرايد تشيكن مع بطاطس وريزو — 185 جنيه<br><br>اكتب اسم أي أكلة وأنا أقولك سعرها، أو قول «عايز أطلب».');
-      }, 1900);
+      if (n) infoTimer = setTimeout(() => {
+        if (step !== 'idle') return;
+        botSay('المنيو عندنا <b>' + n + ' صنف</b> على ' + s + ' أقسام.<br>اكتب اسم أي أكلة وأنا أقولك سعرها — مثلًا: «كام بيتزا ميكس لحوم؟»');
+      }, 1800);
     }, 260);
   }
-  setTimeout(() => input.focus(), 400);
+  const input = document.getElementById('chatInput');
+  setTimeout(() => { if (input) input.focus(); }, 400);
   if (prefill) setTimeout(() => handle(prefill), greeted ? 300 : 900);
 }
-function closeChat() {
+function closeChat(noPush){
+  const chatEl = document.getElementById('chat');
   chatEl.classList.remove('open');
   chatEl.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('chat-open');
   document.body.style.overflow = '';
+  if (!noPush && history.state && history.state.scr === 'chat') history.back();
 }
 window.openChat = openChat;
 window.closeChat = closeChat;
+window.addEventListener('popstate', e => {
+  const st = (e && e.state) || {};
+  const chatEl = document.getElementById('chat');
+  const isOpen = chatEl.classList.contains('open');
+  if (st.scr === 'chat' && !isOpen) openChat(null, true);
+  else if (st.scr !== 'chat' && isOpen) closeChat(true);
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeChat(); });
 
-// (ط) السلة
-function cartTotal() { return cart.reduce((s, l) => s + l.price * l.qty, 0); }
-function cartHtml() {
-  if (!cart.length) return 'السلة فاضية دلوقتي.';
-  const lines = cart.map(l => `<div class="ln"><span>${l.qty} × ${l.name}${l.size ? ' (' + l.size + ')' : ''}</span><em>${l.price * l.qty}</em></div>`).join('');
-  return `<b>سلة الطلب:</b><br>${lines}<div class="ln" style="margin-top:6px;border-top:1px dashed #ddd;padding-top:6px"><span><b>الإجمالي</b></span><em>${cartTotal()} جنيه</em></div>`;
+/* ---------- (هـ) السلة ---------- */
+const CART_KEY = 'sw_cart_v1';
+function loadCart(){
+  try{
+    const raw = localStorage.getItem(CART_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    state.cart = Array.isArray(arr) ? arr.filter(l => l && l.name && l.qty > 0) : [];
+  }catch(e){ state.cart = []; }
 }
-function addToCart(it, size, qty) {
-  const price = it.prices[size] || it.prices[Object.keys(it.prices)[0]];
-  const key = it.name + '|' + (size || '');
-  const found = cart.find(l => l.key === key);
+function saveCart(){ try{ localStorage.setItem(CART_KEY, JSON.stringify(state.cart)); }catch(e){} }
+function cartSub(){ return state.cart.reduce((s, l) => s + l.price * l.qty, 0); }
+function updateCount(){
+  const n = state.cart.reduce((s, l) => s + l.qty, 0);
+  const fabCnt = document.getElementById('cartFabCount');
+  if (fabCnt) fabCnt.textContent = n;
+  const tbCnt = document.getElementById('tbCartCount');
+  if (tbCnt) tbCnt.textContent = n ? n : '';
+}
+function cartHtml(){
+  if (!state.cart.length) return 'السلة فاضية دلوقتي.';
+  const lines = state.cart.map((l, i) =>
+    `<div class="ln"><span>${l.qty} × ${esc(l.name)}${l.label ? ' (' + esc(l.label) + ')' : ''}` +
+    `<button class="qbtn" type="button" data-qadd="${i}" aria-label="زوّد">➕</button>` +
+    `<button class="qbtn" type="button" data-qsub="${i}" aria-label="قلّل">➖</button></span><em>${l.price * l.qty}</em></div>`).join('');
+  return `<b>سلة الطلب:</b><br>${lines}<div class="ln" style="margin-top:6px;border-top:1px dashed #ddd;padding-top:6px"><span><b>الإجمالي</b></span><em>${cartSub()} جنيه</em></div>`;
+}
+function addToBotCart(it, label, qty){
+  const keys = Object.keys(it.prices);
+  const useLabel = label && it.prices[label] != null ? label : keys[0];
+  const price = it.prices[useLabel];
+  const key = it.name + '|' + (useLabel || '');
+  const found = state.cart.find(l => l.key === key);
   if (found) found.qty += qty;
-  else cart.push({ key, name: it.name, size: size || '', price, qty });
+  else state.cart.push({ key, name: it.name, label: useLabel || '', price, qty });
+  saveCart(); updateCount();
 }
-
-// (ي) عرض صنف أو أكتر
-function itemsReply(items, opts = {}) {
+function qtyAdd(i, d){
+  const l = state.cart[i];
+  if (!l){ botSay('الصنف ده مش في السلة دلوقتي.', ['السلة', 'المنيو']); return; }
+  if (d > 0) l.qty += 1;
+  else { l.qty -= 1; if (l.qty <= 0) state.cart.splice(i, 1); }
+  saveCart(); updateCount();
+  const nm = l.name + (l.label ? ' (' + l.label + ')' : '');
+  botSay(
+    (d > 0 ? 'اتضافت <b>' + esc(nm) + '</b> × ' + l.qty : 'بقت <b>' + esc(nm) + '</b> × ' + Math.max(l.qty, 0)) +
+    '<br><br>' + cartHtml(),
+    ['➕ ' + nm, '➖ ' + nm, 'اكمل الطلب', 'المنيو']
+  );
+}
+function itemsReply(items){
   return items.map(it => {
     const price = priceText(it);
-    return `<b>${it.name}</b>${it.desc ? '<br><span style="font-size:12.5px;color:#6b584a">' + it.desc + '</span>' : ''}<br><span style="color:#6b584a;font-size:12.5px">السعر:</span> <em style="font-style:normal;color:#b2352a;font-weight:800">${price}</em>`;
+    return `<b>${esc(it.name)}</b>${it.desc ? '<br><span style="font-size:12.5px;color:#6b584a">' + esc(it.desc) + '</span>' : ''}<br><span style="color:#6b584a;font-size:12.5px">السعر:</span> <em style="font-style:normal;color:#b2352a;font-weight:800">${price}</em>`;
   }).join('<br><br>');
 }
 
-// (ك) خطوات استقبال الأوردر
-function startOrder() {
-  if (!cart.length) {
+/* ---------- (و) توست صغير + زرار السلة العائم ---------- */
+let toastTimer;
+function toast(msg){
+  let t = document.getElementById('toast');
+  if (!t){ t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 1800);
+}
+function openCart(){
+  openChat();
+  setTimeout(() => botSay(cartHtml(), cartChips()), 500);
+}
+window.openCart = openCart;
+
+/* ---------- (ز) الأوردر المحلي + حالة الأوردر ----------
+   الموقع ده مفيش فيه سيرفر ولا لوحة محل، فالأوردر بيتحفظ في المتصفح،
+   والحالة بتتقدّم بالوقت: قيد التحضير ← قيد التجهيز ← تم الانتهاء. */
+const ORD_KEY = 'sw_orders_v1';
+function loadOrders(){
+  try{ const a = JSON.parse(localStorage.getItem(ORD_KEY) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+}
+function saveOrders(a){ try{ localStorage.setItem(ORD_KEY, JSON.stringify(a.slice(-40))); }catch(e){} }
+const STATUS_LABEL = {
+  prep: { t: 'قيد التحضير', c: '#b2352a' },
+  ready: { t: 'قيد التجهيز', c: '#b2352a' },
+  done: { t: 'تم الانتهاء', c: '#1f7a4d' }
+};
+function statusOf(o){
+  const mins = (Date.now() - new Date(o.at).getTime()) / 60000;
+  if (mins < 12) return 'prep';
+  if (mins < 35) return 'ready';
+  return 'done';
+}
+function waLink(text){ return 'https://wa.me/' + SHOP.wa + '?text=' + encodeURIComponent(text); }
+
+/* ---------- (ح) خطوات الأوردر ---------- */
+const NAV = /^(كمّل|كمل|اكمل|اطلب|اوردر|المنيو|منيو|التوصيل|الارقام|الأسعار|عايز اطلب|السله|سله|الفاتوره|فاتوره)/;
+
+function reaskParts(){
+  if (step === 'name') return { html: 'إحنا لسه بنسجّل الأوردر — <b>الاسم إيه؟</b>', chips: ['إلغاء'] };
+  if (step === 'phone') return { html: 'محتاج رقم الموبايل — ١١ رقم ويبدأ بـ 010 أو 011 أو 012 أو 015.', chips: ['إلغاء'] };
+  if (step === 'addr') return { html: 'محتاج العنوان بالتفصيل — الشارع وعلامة مميزة.', chips: ['إلغاء'] };
+  return null;
+}
+function reask(){
+  const out = ['المنيو', 'إلغاء'];
+  if (step === 'name') botSay('إحنا لسه بنسجّل الأوردر — <b>الاسم إيه؟</b>', out);
+  else if (step === 'phone') botSay('محتاج رقم الموبايل — ١١ رقم مثل 01012345678.', out);
+  else if (step === 'addr') botSay('محتاج العنوان بالتفصيل — الشارع وعلامة مميزة.', out);
+  else if (step === 'confirm') confirmSummary();
+  else if (step === 'stlookup') botSay('حالة الأوردر — اكتب رقم الطلب أو الموبايل اللي طلبت بيه.', out);
+}
+function isCancel(q){ return /^(الغاء|الغي|إلغاء|كنسل|بطل|استنى|وقف)/.test(q) || /الغاء الاوردر|الغى الاوردر/.test(q); }
+function resetOrder(msg){
+  step = 'idle'; stepAsks = 0;
+  orderInfo.name = orderInfo.phone = orderInfo.addr = '';
+  if (msg) botSay(msg, ['المنيو', 'عايز أطلب']);
+}
+function startOrder(){
+  if (!state.cart.length){
     step = 'idle';
-    botSay('تحت أمرك — تحب تطلب إيه؟ اكتب اسم الأكلة أو اختار من اللي تحت.', ['بيتزا ميكس لحوم', 'شاورما فراخ', 'فرايد تشيكن', 'كريب شاورما لحم']);
+    const picks = MENU.filter(i => /مارجريتا|ميكس لحوم|شاورما فراخ|فرايد تشيكن/.test(i.name)).slice(0, 4).map(i => i.name);
+    botSay('تحب تطلب إيه؟ اكتب اسم الأكلة أو اختار من اللي تحت.', picks.length ? picks : ['المنيو']);
     return;
   }
-  step = 'name';
-  botSay(`${cartHtml()}<br><br>تمام، أبدأ أسجّل الأوردر. <b>الاسم إيه؟</b>`);
+  step = 'name'; stepAsks = 0;
+  botSay(cartHtml() + '<br><br>تمام، هسجّل الأوردر.<br><b>الخطوة ١ من ٣ — الاسم إيه؟</b><br><span style="font-size:12px;color:#6b584a">في أي وقت تقدر تكتب «إلغاء».</span>', ['إلغاء']);
 }
-function finishOrder() {
-  const num = 'SW-' + Math.floor(1000 + Math.random() * 9000);
-  step = 'idle';
+function askPhone(){
+  step = 'phone'; stepAsks = 0;
+  botSay('<b>الخطوة ٢ من ٣ — رقم الموبايل؟</b>', ['إلغاء']);
+}
+function askAddr(){
+  step = 'addr'; stepAsks = 0;
+  botSay('<b>الخطوة ٣ من ٣ — العنوان بالتفصيل؟</b> (الشارع وعلامة مميزة)', ['إلغاء']);
+}
+function confirmSummary(){
+  step = 'confirm'; stepAsks = 0;
+  const sub = cartSub();
+  const lines = state.cart.map(l =>
+    `<div class="ln"><span>${l.qty} × ${esc(l.name)}${l.label ? ' (' + esc(l.label) + ')' : ''}</span><em>${l.price * l.qty}</em></div>`).join('');
   botSay(
-    `تم تسجيل أوردرك<br><b>رقم الطلب: ${num}</b><br>الاسم: ${orderInfo.name}<br>العنوان: ${orderInfo.addr}<br>الموبايل: ${orderInfo.phone}<br><br>${cartHtml()}<br><br>هنكلمك على ${orderInfo.phone} نأكد الأوردر ووقت التوصيل. ولو مستعجل، كلمنا على <b>01222274708</b>.`,
-    ['تمام شكرًا', 'المنيو', 'المواعيد']
+    '<b>راجع أوردرك قبل ما نسجّله:</b><br>' +
+    '<b>الاسم:</b> ' + esc(orderInfo.name) + '<br>' +
+    '<b>الموبايل:</b> ' + esc(orderInfo.phone) + '<br>' +
+    '<b>العنوان:</b> ' + esc(orderInfo.addr) + '<br><br>' +
+    lines +
+    `<div class="ln"><span>التوصيل</span><em>هنكلمك لتأكيد التوصيل</em></div>` +
+    `<div class="ln" style="border-top:1px dashed #ddd;padding-top:6px"><span><b>الإجمالي (قبل التوصيل)</b></span><em>${sub} جنيه</em></div>` +
+    '<br><b>تأكد الأوردر؟</b>',
+    ['أيوه، أكد الأوردر', 'تعديل الاسم', 'تعديل العنوان', 'إلغاء']
   );
-  cart.length = 0;
-  orderInfo.name = orderInfo.addr = orderInfo.phone = '';
+}
+function orderMessage(order, num){
+  const L = [];
+  L.push('أوردر جديد من موقع الشيخ وائل');
+  if (num) L.push('رقم الطلب: #' + num);
+  L.push('الاسم: ' + order.name);
+  L.push('الموبايل: ' + order.phone);
+  L.push('العنوان: ' + order.addr);
+  L.push('');
+  order.items.forEach(it => L.push(it.qty + ' × ' + it.name + (it.label ? ' (' + it.label + ')' : '') + ' — ' + (it.price * it.qty) + ' ج'));
+  L.push('');
+  L.push('الإجمالي (قبل التوصيل): ' + order.total + ' ج');
+  return L.join('\n');
+}
+function finishOrder(){
+  const sub = cartSub();
+  const order = {
+    num: String(Math.floor(1000 + Math.random() * 9000)),
+    at: new Date().toISOString(),
+    name: orderInfo.name,
+    phone: orderInfo.phone,
+    addr: orderInfo.addr,
+    items: state.cart.map(l => ({ name: l.name, label: l.label, qty: l.qty, price: l.price })),
+    total: sub
+  };
+  step = 'idle'; stepAsks = 0;
+  const all = loadOrders(); all.push(order); saveOrders(all);
+
+  const text = orderMessage(order, order.num);
+  const link = waLink(text);
+  const lines = order.items.map(it =>
+    `<div class="ln"><span>${it.qty} × ${esc(it.name)}${it.label ? ' (' + esc(it.label) + ')' : ''}</span><em>${it.price * it.qty}</em></div>`).join('');
+  const receipt =
+    '<b>سلة الطلب:</b><br>' + lines +
+    `<div class="ln" style="border-top:1px dashed #ddd;padding-top:6px"><span><b>الإجمالي (قبل التوصيل)</b></span><em>${sub} جنيه</em></div>`;
+
+  botSay(
+    'تم تسجيل أوردرك ✓<br><b>رقم الطلب: #' + order.num + '</b>' +
+    '<br>الاسم: ' + esc(order.name) +
+    '<br>الموبايل: ' + esc(order.phone) +
+    '<br>العنوان: ' + esc(order.addr) +
+    '<br><br>' + receipt +
+    '<br><br><a href="' + link + '" target="_blank" rel="noopener" style="display:inline-block;background:#b2352a;color:#fff;padding:10px 16px;border-radius:999px;font-weight:800;text-decoration:none">ابعت الأوردر على واتساب المحل</a>' +
+    '<br><span style="font-size:12px;color:#6b584a">ابعت الرسالة على واتساب عشان المحل يستلم الأوردر — واسألني «أوردرى فين؟» في أي وقت.</span>',
+    ['أوردرى فين؟', 'تمام شكرًا', 'المنيو', 'الأرقام']
+  );
+  try{ window.open(link, '_blank'); }catch(e){}
+  state.cart = []; saveCart(); updateCount();
+  orderInfo.name = orderInfo.phone = orderInfo.addr = '';
 }
 
-// (ل) العقل: بياخد رسالة العميل ويرد عليها
-function reply(raw) {
-  const q = norm(raw);
-  if (!q) { botSay('اكتبلي اللي محتاجه وأنا أرد عليك.'); return; }
-
-  // ١) لو إحنا في نص استلام الأوردر
-  if (step === 'name') {
-    orderInfo.name = raw.trim().slice(0, 40); step = 'addr';
-    botSay(`أهلًا ${orderInfo.name}، <b>العنوان بالتفصيل؟</b> (الشارع وعلامة مميزة)`); return;
-  }
-  if (step === 'addr') {
-    orderInfo.addr = raw.trim().slice(0, 120); step = 'phone';
-    botSay('تمام. <b>رقم الموبايل</b> عشان نأكد الأوردر؟'); return;
-  }
-  if (step === 'phone') {
-    const digits = raw.replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, d => AR_DIGITS.indexOf(d));
-    if (digits.length < 10) { botSay('الرقم شكله ناقص — اكتبه ١١ رقم مثلًا 01012345678.'); return; }
-    orderInfo.phone = digits; finishOrder(); return;
-  }
-
-  // ٢) تحيات
-  if (GREET.some(g => q === norm(g) || q.startsWith(norm(g) + ' '))) {
-    botSay('أهلًا وسهلًا، أنا مساعد الشيخ وائل. أسألني عن أي أكلة وسعرها، المواعيد، العنوان، أو التوصيل — وأقدر أستقبل أوردرك.', ['المنيو', 'المواعيد', 'التوصيل', 'عرض الشهر']);
+/* ---------- (ط) عرض الأصناف والأقسام ---------- */
+function sizesLine(it){
+  const keys = Object.keys(it.prices);
+  if (!keys.length) return 'السعر بيتأكد من المحل';
+  return keys.map(k => (k ? k + ' ' : '') + it.prices[k] + ' جنيه').join(' • ');
+}
+function sizeChips(it){
+  const keys = Object.keys(it.prices);
+  const out = keys.filter(Boolean).map(k => it.name + ' ' + k);
+  if (!keys.some(Boolean)) out.push('أضفه للأوردر');
+  return out;
+}
+function itemReply(it, note, alts){
+  window.__lastItem = it;
+  lastShownItem = it.name;
+  const keys = Object.keys(it.prices);
+  const chips = sizeChips(it);
+  (alts || []).slice(0, 4).forEach(a => { if (a.name !== it.name) chips.push(a.name); });
+  botSay(
+    (note ? '<span style="color:#6b584a;font-size:12.5px">' + note + '</span><br>' : '') +
+    '<b>' + esc(it.name) + '</b>' +
+    (it.desc ? '<br><span style="font-size:12.5px;color:#6b584a">' + esc(it.desc) + '</span>' : '') +
+    '<br><span style="color:#6b584a;font-size:12.5px">السعر:</span> <em style="font-style:normal;color:#b2352a;font-weight:800">' + sizesLine(it) + '</em>' +
+    '<br><span style="font-size:12px;color:#6b584a">' +
+      (keys.some(Boolean) ? 'دوس على الحجم اللي عايزه يتحط في السلة — وكل ضغطة بتزوّد الكمية.' : 'دوس على «أضفه للأوردر» يتحط في السلة — وكل ضغطة بتزوّد الكمية.') +
+    '</span>',
+    chips
+  );
+}
+function addAndReport(it, size, qty){
+  const n = Math.max(1, qty || 1);
+  for (let i = 0; i < n; i++) addToBotCart(it, size, 1);
+  const key = it.name + '|' + (size || '');
+  const line = state.cart.find(l => l.key === key);
+  const count = line ? line.qty : n;
+  window.__lastItem = it;
+  lastShownItem = it.name;
+  const nm = it.name + (size ? ' ' + size : '');
+  const hasSizes = Object.keys(it.prices || {}).some(Boolean);
+  botSay(
+    'اتضافت <b>' + esc(it.name) + (size ? ' (' + esc(size) + ')' : '') + '</b> × ' + n +
+    ' — تحب تزوّد؟<br><span style="font-size:12.5px;color:#6b584a">الكمية في السلة: <b>' + count + '</b></span><br><br>' + cartHtml(),
+    (hasSizes && !size ? sizeChips(it) : ['➕ ' + nm, '➖ ' + nm]).concat(['اكمل الطلب', 'المنيو'])
+  );
+}
+function cartChips(){
+  return state.cart.length ? ['كمّل الأوردر', 'امسح السلة', 'المنيو'] : ['المنيو', 'عايز أطلب'];
+}
+function cartMatch(text){
+  const toks = tokensOf(text);
+  const out = { line: null, options: [] };
+  if (!toks.length) return out;
+  const scored = state.cart.map(l => {
+    const nm = tokensOf(l.name + ' ' + (l.label || ''));
+    let cov = 0;
+    toks.forEach(t => {
+      let b = 0;
+      nm.forEach(u => { const sc = tokScore(t, u); if (sc > b) b = sc; });
+      cov += b;
+    });
+    return { line: l, cov: cov / toks.length };
+  }).sort((a, b) => b.cov - a.cov);
+  const top = scored[0];
+  if (!top || top.cov < 0.8) return out;
+  const ties = scored.filter(x => x.cov >= top.cov - 0.05);
+  if (ties.length > 1){ out.options = ties.map(x => x.line); return out; }
+  out.line = top.line;
+  return out;
+}
+function removeFromCart(line){
+  const i = state.cart.indexOf(line);
+  if (i < 0) return;
+  if (line.qty > 1){
+    line.qty -= 1;
+    saveCart(); updateCount();
+    botSay('شلت واحدة من <b>' + esc(line.name) + (line.label ? ' (' + esc(line.label) + ')' : '') + '</b> — فاضل <b>' + line.qty + '</b>.<br><br>' + cartHtml(), cartChips());
     return;
   }
-
-  // ٣) شكر
-  if (/شكرا|متشكر|تسلم|جزاك/.test(q)) { botSay('تحت أمرك في أي وقت، ولو حابب تطلب حاجة أنا موجود.', ['المنيو', 'الأوردر']); return; }
-
-  // ٤) السلة والفاتورة
-  if (/السله|سله|الفاتوره|فاتوره|الاجمالي|اجمالي/.test(q)) {
-    botSay(cartHtml(), cart.length ? ['كمّل الأوردر', 'امسح السلة', 'المنيو'] : ['المنيو', 'عرض الشهر']);
-    return;
-  }
-  if (/امسح|الغاء|شيل الكل|فضي/.test(q)) { cart.length = 0; botSay('مسحت السلة. تحب تبدأ من جديد؟', ['المنيو']); return; }
-
-  // ٥) المواعيد
-  if (/مواعيد|فاتح|بتفتحوا|بتقفلوا|امتي|مفتوح|مقفول|شغالين|وقت العمل/.test(q)) {
-    botSay('إحنا فاتحين <b>من ٨ الصبح لـ ٥ الصبح</b>، ٧ أيام في الأسبوع.<br>التوصيل شغال لحد ٤:٣٠ الصبح تقريبًا.', ['التوصيل', 'المنيو']);
-    return;
-  }
-
-  // ٦) العنوان والفرع
-  if (/عنوان|فين|مكان|فرع|لوكيشن|خريطه|اوصل/.test(q)) {
-    botSay('فرعنا في <b>شارع محمد سيد أحمد، تقاطع شارع رياض — حلوان</b>.<br>على الخريطة من هنا: <a href="https://www.google.com/maps/search/?api=1&query=%D8%A7%D9%84%D8%B4%D9%8A%D8%AE%20%D9%88%D8%A7%D8%A6%D9%84%20%D8%AD%D9%84%D9%88%D8%A7%D9%86" target="_blank" rel="noopener" style="color:#b2352a;font-weight:800">افتح الموقع</a>', ['المواعيد', 'التوصيل']);
-    return;
-  }
-
-  // ٧) التوصيل
-  if (/توصيل|دليفري|بتوصلوا|منطقه|مناطق|رسوم/.test(q)) {
-    botSay('بنوصّل <b>لكل حلوان</b> لحد باب البيت.<br>رسوم التوصيل بتختلف حسب المنطقة والمسافة، وبتتأكد معاك وقت الأوردر. أكبر من ٥ أوردرات؟ كلمنا قبلها بنص ساعة.', ['الأوردر', 'المنيو', 'المواعيد']);
-    return;
-  }
-
-  // ٨) الأرقام والتواصل
-  if (/رقم|تليفون|تلفون|اتصل|واتس|كلم/.test(q)) {
-    botSay('تقدر تكلمنا على:<br><b>01222274708</b> (الخط الساخن)<br><b>0227084171</b> (الأرضي)<br><b>01010032012</b><br><b>01124510400</b>', ['الأوردر', 'المواعيد']);
-    return;
-  }
-
-  // ٩) الدفع
-  if (/فيزا|كاش|فودافون|محفظه|دفع|فلوس|انستا/.test(q)) {
-    botSay('الدفع <b>كاش عند الاستلام</b> في أغلب الأوردرات. لو عندك طريقة دفع تانية، اتأكد من الفرع على 01222274708 قبل ما تطلب.', ['الأوردر', 'التوصيل']);
-    return;
-  }
-
-  // ١٠) العروض
-  if (/عرض|عروض|خصم|اوفر|تخفيض|باكدج/.test(q)) {
-    botSay('<b>عرض العيلة</b><br>بيتزا كبير + ٢ شاورما فراخ + ٢ مشروب<br><span class="ln"><span>بدل 565 جنيه</span><em>499 جنيه</em></span><br>يكفي أربعة ويزوّد. تحب أضيفه للأوردر؟', ['أضيف عرض العيلة', 'المنيو']);
-    return;
-  }
-  if (/عرض العيله|اضيف عرض/.test(q)) {
-    cart.length = 0;
-    addToCart({ name: 'عرض العيلة (بيتزا كبير + ٢ شاورما + ٢ مشروب)', desc: '', prices: { '': 499 } }, '', 1);
-    botSay(cartHtml() + '<br>تحب تكمل الأوردر؟', ['كمّل الأوردر', 'المنيو']);
-    return;
-  }
-
-  // ١١) كمّل الأوردر
-  if (/اكمل|كمل|اطلب|اوردر|احجز|حجز|خلص/.test(q)) { startOrder(); return; }
-
-  // ١٢) المنيو والأقسام
-  if (/المنيو|منيو|عندكم ايه|عندكوا ايه|الاكل|اقسام|اكل ايه/.test(q)) {
-    const secs = [...document.querySelectorAll('.mcard')].map(c => `${c.dataset.sec} (${c.querySelectorAll('.item').length})`);
-    botSay(`إحنا عندنا:<br>• ${secs.join('<br>• ')}<br><br>اكتب اسم الأكلة اللي عايزها وأنا أقولك سعرها.`, ['بيتزا', 'كريب', 'شاورما', 'فرايد تشيكن', 'مشروبات']);
-    return;
-  }
-
-  // ١٣) سؤال عن قسم كامل
-  for (const [sec, words] of Object.entries(SECTION_WORDS)) {
-    if (words.some(w => q.includes(norm(w))) && q.split(' ').length <= 3) {
-      const items = MENU.filter(it => it.sec === sec);
-      if (items.length) {
-        botSay(`<b>${sec}</b> — دي الأصناف والأسعار:<br><br>` + items.map(it => `${it.name} — <b>${priceText(it)}</b>`).join('<br>'), ['الأوردر', 'عرض الشهر']);
-        return;
-      }
+  state.cart.splice(i, 1);
+  saveCart(); updateCount();
+  lastShownItem = '';
+  botSay('شلت <b>' + esc(line.name) + (line.label ? ' (' + esc(line.label) + ')' : '') + '</b> من السلة.<br><br>' + cartHtml(), cartChips());
+}
+function handleRemove(raw, q){
+  if (/امسح|شيل|احذف|ازال|إزاله|فضي/.test(q)){
+    const target = q.replace(/^(امسح|شيل|احذف|ازال|إزاله)\s*/, '').replace(/^(من\s+)?(ال)?اوردر\s*/, '').trim();
+    const found = cartMatch(target);
+    if (found.line){ removeFromCart(found.line); return true; }
+    if (found.options.length){
+      botSay('في أكتر من صنف قريب من كده في السلة — دوس على اللي عايز تشيله:',
+        found.options.map(l => 'امسح ' + l.name + (l.label ? ' ' + l.label : '')));
+      return true;
     }
+    const bare = !tokensOf(target).length;
+    if (!bare && (/السله|سله|الكل|كل حاجه|كل حاجة|الطلب|الاوردر|الأوردر/.test(q) || /فضي/.test(q))){
+      state.cart = []; saveCart(); updateCount(); lastShownItem = '';
+      botSay('مسحت السلة كلها. تحب تبدأ من جديد؟', ['المنيو', 'عايز أطلب']);
+      return true;
+    }
+    if (!state.cart.length){ botSay('السلة فاضية أصلًا — مفيش حاجة أشيلها.', ['المنيو', 'عايز أطلب']); return true; }
+    botSay((bare ? 'اختار الصنف اللي عايز تشيله من الأوردر:' : 'مش لاقي الصنف ده في السلة. دوس على اللي عايز تشيله:'),
+      state.cart.map(l => 'امسح ' + l.name + (l.label ? ' ' + l.label : '')));
+    return true;
+  }
+  return false;
+}
+function sectionReply(c, note){
+  const items = sectionOf(c.id);
+  if (!items.length){
+    botSay('القسم ده لسه فاضي.', state.menu.map(x => x.name));
+    return;
+  }
+  const body = items.map(it => '• ' + esc(it.name) + ' — <b>' + priceText(it) + '</b>').join('<br>');
+  botSay(
+    (note ? '<span style="color:#6b584a;font-size:12.5px">' + note + '</span><br>' : '') +
+    '<b>' + esc(c.name) + '</b> — كل الأصناف (' + items.length + '). دوس على الصنف اللي عايزه:<br><br>' + body,
+    items.map(it => it.name)
+  );
+}
+function menuOverview(){
+  const secs = state.menu.map(c => esc(c.name) + ' (' + c.items.length + ')');
+  botSay(
+    'إحنا عندنا ' + MENU.length + ' صنف في ' + state.menu.length + ' أقسام:<br>• ' + secs.join('<br>• ') +
+    '<br><br>دوس على القسم اللي عايزه يفتحلك كل أصنافه — أو اكتب اسم الأكلة على طول.',
+    state.menu.map(c => c.name)
+  );
+}
+
+/* ---------- (ي) بيانات المحل ---------- */
+function shopInfoHtml(){
+  const ps = phones();
+  return (
+    '<b>بيانات الشيخ وائل</b><br>' +
+    'التليفون والواتساب:<br>' + ps.map(p => '<b>' + esc(p) + '</b>').join('<br>') +
+    '<br>العنوان: <b>' + esc(SHOP.address) + '</b>' +
+    '<br>المواعيد: <b>' + esc(SHOP.hours) + '</b>' +
+    '<br>التوصيل: بنوصّل <b>كل حلوان</b> لحد باب البيت — الرسوم بتتحدد حسب المنطقة.'
+  );
+}
+function shopInfo(){ botSay(shopInfoHtml(), ['المنيو', 'عايز أطلب', 'التوصيل']); }
+
+/* ---------- (ك) حالة الأوردر ---------- */
+function statusIntent(q){
+  return /(اوردر|طلب)/.test(q) && /(فين|وصل|وصلت|جاهز|حاله|متابع|استعلام|اتاخر|تاخر|بقى|في الطريق)/.test(q);
+}
+function askStatusLookup(prefix){
+  step = 'stlookup'; stepAsks = 0;
+  botSay((prefix ? prefix + '<br><br>' : '') + '<b>حالة الأوردر</b><br>اكتب رقم الطلب (اللي ظهرلك بعد الأوردر، زي #1234) أو الموبايل اللي طلبت بيه.', ['إلغاء']);
+}
+function restoreStep(){
+  const s = stepBack; stepBack = null;
+  if (!s) return;
+  step = s; stepAsks = 0; reask();
+}
+function statusLookup(raw){
+  const digits = String(raw).replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, d => AR_DIGITS.indexOf(d));
+  if (!digits.length){
+    botSay('اكتب رقم الطلب أو الموبايل اللي طلبت بيه.', ['إلغاء']); return;
+  }
+  const isPhone = digits.length >= 10;
+  const all = loadOrders();
+  const hits = all.filter(o => isPhone ? String(o.phone) === digits : String(o.num) === digits);
+  if (!hits.length){
+    step = 'stlookup';
+    botSay('مفيش أوردر مسجل بالرقم ده على الجهاز ده — اكتب رقم الطلب اللي ظهرلك بعد الأوردر، أو الموبايل اللي طلبت بيه.', ['إلغاء']);
+    return;
+  }
+  const o = hits[hits.length - 1];
+  const stKey = statusOf(o);
+  const st = STATUS_LABEL[stKey];
+  let html = '<b>أوردر #' + esc(String(o.num)) + '</b><br>الحالة: <b style="color:' + st.c + '">' + esc(st.t) + '</b>';
+  html += '<br>عدد الأصناف: ' + o.items.reduce((s, i) => s + i.qty, 0);
+  if (o.total) html += '<br>الإجمالي: <b>' + o.total + ' جنيه</b>';
+  html += '<br><span style="font-size:12px;color:#6b584a">الحالة بتتقدّم لوحدها: قيد التحضير ← قيد التجهيز ← تم الانتهاء.</span>';
+  let chips = ['أوردرى فين؟', 'المنيو', 'عايز أطلب'];
+  if (stepBack){
+    const s = stepBack; stepBack = null; step = s; stepAsks = 0;
+    const rp = reaskParts();
+    if (rp){ html += '<br><br>' + rp.html; chips = rp.chips; }
+  } else { step = 'idle'; stepAsks = 0; }
+  botSay(html, chips);
+}
+
+/* ---------- (ل) أوامر عامة شغالة في أي خطوة ---------- */
+function afterStep(){ pendingStep = reask; }
+function missingLabel(){
+  if (step === 'name') return 'الاسم';
+  if (step === 'phone') return 'رقم الموبايل (١١ رقم يبدأ بـ 010 أو 011 أو 012 أو 015)';
+  if (step === 'addr') return 'العنوان بالتفصيل (الشارع وعلامة مميزة)';
+  if (step === 'confirm') return 'تأكيد الأوردر';
+  return 'باقي البيانات';
+}
+function inStepCommand(raw, q){
+  if (step === 'idle') return false;
+  if (isCancel(q)){
+    if (step === 'stlookup' && stepBack){ restoreStep(); return true; }
+    resetOrder('تمام، لغيت الأوردر.'); return true;
+  }
+  if (/منيو|القائمه|القايمه|الاكل|الاقسام|اقسام/.test(q)){ menuOverview(); afterStep(); return true; }
+  if (/السله|سله|الفاتوره|فاتوره|الاجمالي|اجمالي/.test(q)){
+    botSay(cartHtml(), state.cart.length ? ['المنيو', 'إلغاء'] : ['المنيو', 'عايز أطلب']);
+    afterStep(); return true;
+  }
+  if (/^(الارقام|ارقام|ارقام المحل|رقم المحل|رقمكم|ارقامكم|تليفون|تلفون|التليفون|رقم التليفون|موبايل المحل|بيانات المحل|معلومات المحل|بكام)$/.test(q)){
+    shopInfo(); afterStep(); return true;
+  }
+  if (statusIntent(q)){
+    if (step !== 'stlookup') stepBack = step;
+    askStatusLookup(''); return true;
+  }
+  if (/امسح|شيل|احذف|ازال|إزاله|فضي/.test(q)){ handleRemove(raw, q); afterStep(); return true; }
+  if (step !== 'confirm' && /اكمل|كمل|تمام|ماشي|اوك|ok|يلا/.test(q)){
+    botSay('لسه ناقص: <b>' + missingLabel() + '</b> — كمّل الخطوة دي وبعدها نسجّل الأوردر.', ['المنيو', 'إلغاء']);
+    afterStep(); return true;
+  }
+  return false;
+}
+
+/* ---------- (م) العقل ---------- */
+function reply(raw){
+  try{ replyInner(raw); }
+  catch (e){
+    botSay('حصل عندي التباس بسيط — اكتب اسم الأكلة تاني أو اختار من الأقسام تحت.', state.menu.map(c => c.name));
+  }
+}
+function replyInner(raw){
+  const q = norm(raw);
+  if (!q){ botSay('اكتبلي اللي محتاجه وأنا أرد عليك.', ['المنيو', 'عايز أطلب']); return; }
+
+  if (inStepCommand(raw, q)) return;
+
+  if (isCancel(q)){ botSay('مفيش أوردر شغال دلوقتي — تحب تطلب حاجة؟', ['المنيو', 'عايز أطلب']); return; }
+
+  if (/^(الارقام|ارقام|ارقام المحل|رقم المحل|رقمكم|ارقامكم|تليفون|تلفون|التليفون|رقم التليفون|موبايل المحل|بيانات المحل|معلومات المحل|معلومات|بكام|عايز اعرف حاجه عن المحل)$/.test(q)){
+    if (step !== 'idle'){
+      const rp = reaskParts();
+      if (rp){ botSay(shopInfoHtml() + '<br><br>' + rp.html, rp.chips); return; }
+    }
+    shopInfo();
+    return;
   }
 
-  // ١٤) سؤال عن صنف معيّن (بسعر أو بدون)
-  const hits = findItems(raw, 3);
-  if (hits.length) {
-    const isOrder = ORDER_WORDS.some(w => q.includes(norm(w)));
-    const wantsPrice = Q_WORDS.some(w => q.includes(norm(w)));
-    if (isOrder) {
-      const it = hits[0];
-      const size = /كبير/.test(q) ? 'كبير' : (/وسط/.test(q) ? 'وسط' : '');
-      const qtyMatch = raw.match(/\d+/);
-      const qty = qtyMatch ? Math.min(parseInt(qtyMatch[0], 10), 20) : 1;
-      addToCart(it, size, qty);
-      botSay(`ضفت <b>${qty} × ${it.name}${size ? ' (' + size + ')' : ''}</b> للسلة.<br><br>${cartHtml()}`, ['كمّل الأوردر', 'امسح السلة', 'المنيو']);
+  if (statusIntent(q)){
+    if (step !== 'idle' && step !== 'stlookup') stepBack = step;
+    askStatusLookup('');
+    return;
+  }
+  if (step === 'stlookup'){ statusLookup(raw); return; }
+
+  if (step === 'name'){
+    if (NAV.test(q)){ reask(); return; }
+    const added = addItemFromText(raw);
+    if (added){
+      botSay('ضفت <b>' + esc(added.name) + '</b> للسلة ✓<br><br>' + cartHtml() +
+        '<br><br>إحنا لسه في خطوة الاسم — <b>اكتب اسمك</b>.', ['إلغاء']); return;
+    }
+    const secName = sectionHit(raw);
+    if (secName){
+      sectionReply(secName, 'دي أصناف القسم — السلة زي ما هي. اختار صنف لو عايز تضيفه، وإحنا لسه مستنيين <b>اسمك</b>.');
       return;
     }
-    if (hits.length === 1) {
-      botSay(itemsReply(hits) + '<br>تحب أضيفه للأوردر؟', ['أضفه للأوردر', 'المنيو']);
-      window.__lastItem = hits[0];
-    } else {
-      botSay('عندنا أكتر من حاجة قريبة من كده:<br><br>' + itemsReply(hits) + '<br>اكتب اسم الصنف بالظبط وأنا أقولك السعر.', hits.slice(0, 3).map(h => h.name));
+    if (raw.trim().length < 2){ botSay('محتاج الاسم — <b>اكتب اسمك</b>.', ['إلغاء']); return; }
+    orderInfo.name = raw.trim().slice(0, 40);
+    askPhone(); return;
+  }
+  if (step === 'phone'){
+    if (NAV.test(q)){ reask(); return; }
+    const digits = raw.replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, d => AR_DIGITS.indexOf(d));
+    if (!/^01[0125]\d{8}$/.test(digits)){
+      stepAsks++;
+      botSay('الرقم لازم يكون ١١ رقم ويبدأ بـ 010 أو 011 أو 012 أو 015 — اكتبه تاني.', ['إلغاء']); return;
     }
+    orderInfo.phone = digits; askAddr(); return;
+  }
+  if (step === 'addr'){
+    if (NAV.test(q)){ reask(); return; }
+    const addrWords = raw.trim().split(/\s+/).filter(Boolean);
+    const hasMark = /[\d٠-٩]/.test(raw) || /(شارع|عماره|عمارة|بجوار|جنب|امام|أمام|خلف|دور|الطابق|ميدان|حي|حى|مسجد|مدرسه|مدرسة|مستشفى|محطه|محطة)/.test(raw);
+    if (addrWords.length < 3 || !hasMark){
+      botSay('العنوان لازم يكون بالتفصيل — رقم العمارة أو علامة مميزة جنبك.<br><span style="font-size:12.5px;color:#6b584a">مثال: «١٢ شارع الجمهورية، عمارة النور، الدور التالت»</span>', ['إلغاء']); return;
+    }
+    orderInfo.addr = raw.trim().slice(0, 150);
+    confirmSummary(); return;
+  }
+  if (step === 'confirm'){
+    if (/تعديل الاسم|^اسم/.test(q)){ step = 'name'; stepAsks = 0; botSay('اكتب الاسم الصح:', ['إلغاء']); return; }
+    if (/تعديل العنوان|^عنوان/.test(q)){ step = 'addr'; stepAsks = 0; botSay('اكتب العنوان الصح:', ['إلغاء']); return; }
+    if (/تعديل الموبايل|^موبايل|^رقم/.test(q)){ askPhone(); return; }
+    if (/ايوه|أيوه|اكد|أكد|تمام|ماشي|اوك|ok|yes|صح|اكيد/.test(q)){ finishOrder(); return; }
+    botSay('محتاج أعرف: نأكد الأوردر ولا لأ؟', ['أيوه، أكد الأوردر', 'تعديل الاسم', 'تعديل العنوان', 'إلغاء']);
     return;
   }
 
-  // ١٥) "أضفه للأوردر" بعد عرض صنف
-  if (/اضفه|ضيفه|هاته|عايزه/.test(q) && window.__lastItem) {
-    addToCart(window.__lastItem, '', 1);
-    botSay(`ضفت <b>${window.__lastItem.name}</b> للسلة.<br><br>${cartHtml()}`, ['كمّل الأوردر', 'المنيو']);
+  if (GREET.some(g => q === norm(g) || q.startsWith(norm(g) + ' '))){
+    botSay('أهلًا وسهلًا، أنا مساعد الشيخ وائل. اسألني عن أي أكلة وسعرها، التوصيل، الأرقام — وأقدر أستقبل أوردرك.', ['المنيو', 'التوصيل', 'الأرقام', 'عايز أطلب']);
+    return;
+  }
+  if (/شكرا|متشكر|تسلم|جزاك/.test(q)){ botSay('تحت أمرك في أي وقت، ولو حابب تطلب حاجة أنا موجود.', ['المنيو', 'عايز أطلب']); return; }
+
+  if (/^[➕+➖-]/.test(raw.trim())){
+    const plus = /^[➕+]/.test(raw.trim());
+    const nm = raw.trim().replace(/^[➕+➖-]\s*/, '');
+    const f = cartMatch(nm);
+    if (f.line){ const i = state.cart.findIndex(l => l.key === f.line.key); qtyAdd(i, plus ? 1 : -1); return; }
+    botSay('مش لاقي الصنف ده في السلة — دي السلة دلوقتي:', ['السلة', 'المنيو']);
+    return;
+  }
+  if (/امسح|شيل|احذف|ازال|إزاله|فضي/.test(q)){ handleRemove(raw, q); return; }
+  if (/السله|سله|الفاتوره|فاتوره|الاجمالي|اجمالي/.test(q)){
+    botSay(cartHtml(), state.cart.length ? ['كمّل الأوردر', 'امسح السلة', 'المنيو'] : ['المنيو', 'عايز أطلب']);
+    return;
+  }
+  if (/رقم|ارقام|الارقام|تليفون|تلفون|اتصل|واتس|كلم/.test(q)){
+    const ps = phones();
+    botSay('تقدر تكلمنا على:<br>' + ps.map(p => '<b>' + esc(p) + '</b>').join('<br>') + '<br>والواتساب على ' + esc(ps[0]) + '.', ['الأوردر', 'التوصيل']);
+    return;
+  }
+  if (/عنوان|فين|مكان|فرع|لوكيشن|خريطه|اوصل/.test(q)){
+    botSay('المحل في <b>' + esc(SHOP.address) + '</b>.<br>على الخريطة من هنا: <a href="https://www.google.com/maps/search/?api=1&query=%D8%A7%D9%84%D8%B4%D9%8A%D8%AE%20%D9%88%D8%A7%D8%A6%D9%84%20%D8%AD%D9%84%D9%88%D8%A7%D9%86" target="_blank" rel="noopener" style="color:#b2352a;font-weight:800">افتح الموقع</a>', ['التوصيل', 'الأرقام']);
+    return;
+  }
+  if (/توصيل|دليفري|بتوصلوا|منطقه|مناطق|رسوم/.test(q)){
+    botSay('بنوصّل <b>كل حلوان</b> لحد باب البيت.<br>رسوم التوصيل بتختلف حسب المنطقة والمسافة، وبتتأكد معاك وقت الأوردر.<br>لو الأوردر كبير، كلمنا قبلها بنص ساعة.', ['الأوردر', 'المنيو']);
+    return;
+  }
+  if (/مواعيد|فاتح|بتفتحوا|بتقفلوا|امتي|مفتوح|مقفول|شغالين|وقت العمل/.test(q)){
+    botSay('إحنا فاتحين <b>' + esc(SHOP.hours) + '</b>.<br>التوصيل شغال لحد ٤:٣٠ الصبح تقريبًا.', ['التوصيل', 'المنيو']);
+    return;
+  }
+  if (/عرض|عروض|خصم|اوفر|تخفيض/.test(q)){
+    botSay('مفيش عروض متسجلة على الموقع دلوقتي. لو المحل عمل عرض هيظهر هنا على طول — أو اسألهم على ' + esc(phones()[0]) + '.', ['المنيو', 'الأوردر']);
+    return;
+  }
+  if (/فيزا|كاش|فودافون|محفظه|دفع|فلوس/.test(q)){
+    botSay('الدفع بيتحدد مع المحل وقت تأكيد الأوردر — اسألهم على ' + esc(phones()[0]) + '.', ['الأوردر', 'المنيو']);
     return;
   }
 
-  // ١٦) لو مفيش أي حاجة اتطابقت
-  botSay('مش متأكد إني فهمت قصدك<br>أنا بفهم في: الأسعار والأصناف، المواعيد، العنوان، التوصيل، العروض، واستقبال الأوردر.<br>جرّب تكتب مثلًا: «كام بيتزا الميكس؟» أو «بتوصلوا فين؟».', ['المنيو', 'المواعيد', 'التوصيل', 'الأوردر']);
+  if (/اضفه|ضيفه|هاته|اطلبه|عايزه/.test(q) && window.__lastItem){
+    addAndReport(window.__lastItem, sizeFromQuery(raw, window.__lastItem), qtyFromQuery(raw));
+    return;
+  }
+  if (/اكمل|كمل|اطلب|اوردر|احجز|حجز|خلص/.test(q) && !specificHit(raw)){ startOrder(); return; }
+  if (/المنيو|منيو|عندكم ايه|عندكوا ايه|الاكل|اقسام|اكل ايه/.test(q)){ menuOverview(); return; }
+
+  const m = matchMenu(raw);
+  if (m.exact){
+    const it = m.exact.it;
+    const size = sizeFromQuery(raw, it);
+    const qty = qtyFromQuery(raw);
+    const isQuestion = Q_WORDS.some(w => q.indexOf(norm(w)) >= 0);
+    const wantsAdd = !isQuestion && (!!size || qty > 1 || ORDER_WORDS.some(w => q.indexOf(norm(w)) >= 0));
+    if (wantsAdd || (!isQuestion && lastShownItem === it.name)){ addAndReport(it, size, qty); return; }
+    itemReply(it);
+    return;
+  }
+  const sec = sectionHit(raw);
+  if (sec){ sectionReply(sec); return; }
+
+  if (m.scored.length){
+    const cands = m.scored.slice(0, 5);
+    const strong = m.best && m.best.cov >= 0.85 && (!m.scored[1] || m.best.score - m.scored[1].score >= 0.15);
+    if (strong){
+      itemReply(m.best.it, 'أقرب حاجة للاسم اللي كتبته:', cands.slice(1, 5).map(x => x.it));
+      return;
+    }
+    botSay(
+      'مفيش صنف بالاسم ده بالظبط. دي أقرب ' + cands.length + ' أصناف — دوس على اللي عايزه:<br><br>' +
+      cands.map(x => '• ' + esc(x.it.name) + ' — <b>' + priceText(x.it) + '</b>').join('<br>'),
+      cands.map(x => x.it.name)
+    );
+    return;
+  }
+
+  botSay(
+    'مش لاقي الصنف ده في المنيو.<br>دوس على القسم اللي فيه الأكلة اللي بتدور عليها، أو اكتب اسمها بطريقة تانية:',
+    state.menu.map(c => c.name)
+  );
 }
 
-// (م) استقبال رسالة العميل
-function handle(text) {
+function addItemFromText(raw){
+  const m = matchMenu(raw);
+  if (!m.exact) return null;
+  const it = m.exact.it;
+  const size = sizeFromQuery(raw, it);
+  const n = Math.max(1, qtyFromQuery(raw));
+  for (let i = 0; i < n; i++) addToBotCart(it, size, 1);
+  window.__lastItem = it;
+  return it;
+}
+
+function handle(text){
   const t = (text || '').trim();
   if (!t) return;
-  addMsg(t.replace(/</g, '&lt;'), 'me');
-  chipsBox.innerHTML = '';
+  if (infoTimer){ clearTimeout(infoTimer); infoTimer = null; }
+  addMsg(esc(t), 'me');
+  chipsBox().innerHTML = '';
   reply(t);
 }
-form.addEventListener('submit', e => {
-  e.preventDefault();
-  const v = input.value.trim();
-  if (!v) return;
-  input.value = '';
-  handle(v);
-});
 
-// (ن) أول ما الصفحة تحمل: نبني السلة الفاضية ونستنى
-addChips(['المنيو', 'المواعيد', 'التوصيل', 'عرض الشهر']);
+/* ---------- (ن) التشغيل ---------- */
+(function boot(){
+  buildMenu();
+  loadCart();
+  updateCount();
+
+  const grid = document.querySelector('.menu-grid');
+  if (grid) grid.addEventListener('click', e => {
+    const row = e.target.closest('.item');
+    if (!row || !row.dataset.botKey) return;
+    const it = state.byKey[row.dataset.botKey];
+    if (!it) return;
+    const sizeEl = e.target.closest('.pr span');
+    const size = sizeEl ? ((sizeEl.querySelector('em') || {}).textContent || '').trim() : '';
+    addToBotCart(it, size, 1);
+    toast('اتضافت ' + it.name + (size ? ' (' + size + ')' : '') + ' للسلة ✓');
+  });
+
+  const tb = document.getElementById('chatToolbar');
+  if (tb) tb.addEventListener('click', e => {
+    const b = e.target.closest('button[data-cmd]');
+    if (!b) return;
+    handle(b.getAttribute('data-cmd'));
+  });
+  const chatB = document.getElementById('chatBody');
+  if (chatB) chatB.addEventListener('click', e => {
+    const a = e.target.closest('[data-qadd]');
+    const sb = e.target.closest('[data-qsub]');
+    if (a){ qtyAdd(Number(a.getAttribute('data-qadd')), 1); return; }
+    if (sb){ qtyAdd(Number(sb.getAttribute('data-qsub')), -1); return; }
+  });
+  const form = document.getElementById('chatForm');
+  if (form) form.addEventListener('submit', e => {
+    e.preventDefault();
+    const input = document.getElementById('chatInput');
+    const v = input.value.trim();
+    if (!v) return;
+    input.value = '';
+    handle(v);
+  });
+
+  addChips(['المنيو', 'التوصيل', 'الأرقام', 'عايز أطلب']);
+})();
 </script>
 </body>
 </html>
